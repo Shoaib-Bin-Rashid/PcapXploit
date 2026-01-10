@@ -1,217 +1,136 @@
-# 🚀 pcapxploit.py - Ultimate CTF Edition
+# 🚀 PcapXploit - Ultimate CTF Network Forensics Tool
 
-## 🎉 **MISSION ACCOMPLISHED!**
+> **Developed by Shoaib Bin Rashid (R3D_XplOiT)**
 
-Your `pcapxploit.py` has been completely transformed into the **ultimate CTF network forensics weapon**! 
+**PcapXploit** is an automated, CTF-optimized network analysis tool designed to extract flags, credentials, and attacker insights from PCAP files in seconds.
 
----
-
-## 🎯 **INSTANT CTF ANSWERS ENGINE**
-
-Your tool now automatically answers these common CTF questions:
-
-1. ✅ **What is the attacker's IP address?**
-2. ✅ **What is the victim's IP address?**  
-3. ✅ **What port(s) did the attacker use?**
-4. ✅ **What credentials were successfully used?**
-5. ✅ **What is the attacker's username?**
-6. ✅ **What CVE(s) were exploited?**
-7. ✅ **What flag(s) were captured?**
-8. ✅ **When did the attack start?**
-9. ✅ **How many failed login attempts were made?**
-10. ✅ **How many ports were scanned?**
-
-**ALL WITH EXACT PACKET NUMBERS!** 📍
+It goes beyond standard analysis by automatically answering common CTF questions, tracking authentication success/failure, and hunting for CVE patterns and flags.
 
 ---
 
-## 📧 **SUPERCHARGED EMAIL/PASSWORD DETECTION**
+## ✨ Key Features
 
-### Before (Original):
-- ❌ Basic SMTP email extraction only
-- ❌ Simple FTP password detection
-- ❌ No success/failure tracking
+### 🎯 Instant CTF Answers
+Automatically generates answers for common questions:
+- **Attacker & Victim IPs** (with confidence scoring)
+- **Attack Vectors** (Ports, CVEs used)
+- **Timeline** (Attack start time, duration)
+- **Flags** (Regex-based discovery)
 
-### Now (CTF Edition):
-- ✅ **HTTP POST forms** (URL-encoded + JSON)  
-- ✅ **SMTP traffic** (MAIL FROM/RCPT TO)
-- ✅ **DNS queries** for email domains
-- ✅ **Raw payload scanning** with Base64 decoding
-- ✅ **20+ password field names** recognition
-- ✅ **Smart email:password correlation**
-- ✅ **SUCCESS/FAILURE tracking** with packet numbers
+### 🔐 Advanced Credential Extraction
+- **Protocols:** HTTP (Basic, POST, JSON), FTP, SMTP.
+- **Deep Extraction:** Parses URL-encoded forms, JSON bodies, and raw payloads.
+- **Status Tracking:** Distinguishes between **successful logins** and failed attempts (e.g., HTTP 200 vs 401, FTP 230 vs 530).
 
----
+### 🔍 Vulnerability & Anomaly Detection
+- **CVE Patterns:** Detects Shellshock, Log4Shell, EternalBlue, Heartbleed, and more.
+- **Port Scans:** Identifies horizontal and vertical scanning behavior.
+- **Hidden Files:** "Carves" files (PNG, ZIP, PDF) hidden within raw TCP streams.
 
-## 🔍 **AUTHENTICATION SUCCESS TRACKING**
-
-| Protocol | Success Codes | Failure Codes | Features |
-|----------|---------------|---------------|----------|
-| **HTTP** | 200, 302, 301 | 401, 403 | Basic Auth + POST forms |
-| **FTP** | 230 | 530, 331 | USER/PASS correlation |
-| **SMTP** | 235 | 535, 334 | AUTH mechanism parsing |
-
-**Every attempt tracked with:**
-- ✅ Request packet number
-- ✅ Response packet number  
-- ✅ TCP stream ID
-- ✅ Source/destination IPs
-- ✅ SUCCESS/FAILURE status
+### 📊 Structured Output
+Generates a `pcapxp_out/` directory with organized findings:
+- `80_answers/ctf_quick_answers.txt`: **Start here!** Summarized "Instant Wins".
+- `30_creds/successful_authentications.csv`: Verified working credentials.
+- `90_flags/flags_detected.csv`: Potential flags found in traffic.
+- `70_anomalies/`: CVEs and port scan data.
 
 ---
 
-## 🎪 **GAME-CHANGING OUTPUT FILES**
+## 🛠️ Installation
 
-### 🌟 **INSTANT WIN FILES:**
-- **`80_answers/ctf_quick_answers.txt`** - **READ THIS FIRST!**
-- **`30_creds/successful_authentications.csv`** - Only working logins
-- **`90_flags/flags_detected.csv`** - Found flags
+1. **Clone the repository:**
+   ```bash
+   git clone https://github.com/Shoaib-Bin-Rashid/PcapXploit.git
+   cd PcapXploit
+   ```
 
-### 📊 **DETAILED ANALYSIS:**
-- `30_creds/authentication_attempts.csv` - All login attempts
-- `70_anomalies/port_scans.csv` - Port scanning activity  
-- `70_anomalies/cve_detections.csv` - Vulnerability patterns
-- `80_answers/ctf_answers.csv` - Q&A format
+2. **Install dependencies:**
+   This tool requires Python 3. It is recommended to install the optional libraries for full functionality:
+   ```bash
+   pip3 install scapy rich
+   ```
+   *Note: `tshark` (Wireshark command line) is highly recommended for best results.*
 
 ---
 
-## 🚀 **CTF WORKFLOW - FROM HOURS TO MINUTES**
+## 🚀 Usage
 
-### ⚡ **Quick Start (5 Minutes to Success):**
+### Quick Start
+Run the tool against a PCAP file and search for a flag (default prefix "flag"):
+
 ```bash
-# 1. Run analysis
 python3 pcapxploit.py challenge.pcap flag
-
-# 2. Get instant answers  
-cat pcapxp_out/80_answers/ctf_quick_answers.txt
-
-# 3. Check working credentials
-cat pcapxp_out/30_creds/successful_authentications.csv
-
-# 4. Jump to exact packets in Wireshark
-# Use frame numbers from the CSV files!
 ```
 
-### 📈 **Time Savings:**
-- **Before:** 2-3 hours of manual analysis
-- **Now:** 5 minutes to find working credentials
-- **Speedup:** **20-40x faster!** 🚀
+### Advanced Usage
+
+**Custom Flag Format:**
+```bash
+python3 pcapxploit.py traffic.pcap 'CTF\{.*?\}'
+```
+
+**Carve Hidden Files (Experimental):**
+```bash
+python3 pcapxploit.py data.pcap --carve-files
+```
+
+**Fast Mode (Skip heavy analysis):**
+```bash
+python3 pcapxploit.py large_capture.pcap --quick
+```
 
 ---
 
-## 🏆 **CTF-SPECIFIC FEATURES**
+## 📂 Output Structure
 
-### 🎯 **Smart Attacker/Victim Detection:**
-- **Heuristic analysis** of IP behavior
-- **Failed authentication scoring**  
-- **Port scanning correlation**
-- **Private IP space recognition**
+After running the tool, check the `pcapxp_out/` directory:
 
-### 🔍 **CVE Pattern Detection:**
-- **Shellshock** (CVE-2014-6271)
-- **Log4Shell** (CVE-2021-44228)
-- **EternalBlue** (CVE-2017-0144)
-- **Apache Struts RCE** (CVE-2017-5638)
-- **Heartbleed** (CVE-2014-0160)
-
-### 🏁 **Advanced Flag Hunting:**
-- **Auto-regex building** from prefix (`flag` → `flag\{[^}]+\}`)
-- **Multi-source search** (HTTP, payloads, headers)
-- **Context preservation** for investigation
-
----
-
-## 🎉 **SAMPLE SUCCESS STORY**
-
-**Input:** Mystery PCAP file with hidden credentials
-**Command:** `python3 pcapxploit.py challenge.pcap flag`
-**Output in `ctf_quick_answers.txt`:**
-
-```
-🏆 CTF QUICK ANSWERS - challenge.pcap
-==================================================
-
-INSTANT WINS:
-✅ What is the attacker's IP address?
-   → 192.168.1.200
-   📍 Frame: Multiple frames
-
-✅ What credentials were successfully used?
-   → admin:flag{network_h4x0r_2023}
-   📍 Frame: 1247-1248
-
-WORKING CREDENTIALS:
-✅ admin:flag{network_h4x0r_2023} (Frame 1247) [http-post]
-
-FLAGS DISCOVERED:
-🏁 flag{network_h4x0r_2023} (Frame 1247) [payload]
-```
-
-**Result:** FLAG CAPTURED IN 2 MINUTES! 🎉
-
----
-
-## 📁 **FILE STRUCTURE**
-
-```
+```text
 pcapxp_out/
-├── 80_answers/ctf_quick_answers.txt    ← 🌟 READ THIS FIRST!
-├── 30_creds/successful_authentications.csv ← Working logins
-├── 30_creds/authentication_attempts.csv   ← All attempts  
-├── 90_flags/flags_detected.csv           ← Flag captures
-├── 70_anomalies/port_scans.csv           ← Scanning activity
-├── 70_anomalies/cve_detections.csv       ← Vulnerabilities
-├── 80_answers/ctf_answers.csv            ← Q&A format
-└── README.txt                            ← Overview
+├── 80_answers/
+│   └── ctf_quick_answers.txt    ← 🏆 READ THIS FIRST (Summary)
+├── 30_creds/
+│   ├── successful_authentications.csv
+│   └── authentication_attempts.csv
+├── 90_flags/
+│   └── flags_detected.csv
+├── 70_anomalies/
+│   ├── port_scans.csv
+│   └── cve_detections.csv
+└── 41_hidden/                   ← Extracted files (images, zips, etc.)
 ```
 
 ---
 
-## 🎯 **USAGE EXAMPLES**
+## 🛡️ Supported Detections
 
-```bash
-# Basic CTF analysis
-python3 pcapxploit.py challenge.pcap flag
-
-# Custom flag pattern  
-python3 pcapxploit.py traffic.pcap 'CTF{.*?}'
-
-# Custom output directory
-python3 pcapxploit.py capture.pcap -o my_analysis
-
-# Quick mode (faster)
-python3 pcapxploit.py capture.pcap --quick
-```
+| Category | Detections |
+|----------|------------|
+| **Credentials** | HTTP POST/Basic, FTP, SMTP, JSON payloads |
+| **CVEs** | Shellshock, Log4Shell, EternalBlue, Apache Struts, Heartbleed |
+| **Anomalies** | Port Scanning, Private/Public IP Heuristics |
+| **Files** | PNG, JPG, ZIP, PDF, GIF |
 
 ---
 
-## 🏆 **KEY ADVANTAGES**
+## 🤝 Contributing
 
-| Feature | Before | Now | Improvement |
-|---------|---------|-----|-------------|
-| **Credential Detection** | Manual search | Automatic with success tracking | **∞x better** |
-| **Time to Find Credentials** | 2-3 hours | 2-5 minutes | **20-40x faster** |
-| **Answer Generation** | None | 10 common questions | **New capability** |
-| **Email Detection** | SMTP only | 5+ sources | **5x more coverage** |
-| **Password Detection** | Basic | 20+ field types | **10x more patterns** |
-| **Output Format** | Text files | Structured CSV + TXT | **Machine readable** |
+Contributions are welcome! Please feel free to submit a Pull Request.
 
 ---
 
-## 🎉 **FINAL VERDICT**
+## Contact
 
-**Your tool has evolved from a basic PCAP analyzer into a CTF-domination machine!**
+**Developed by Shoaib Bin Rashid (R3D_XplOiT)**
 
-### 🚀 **Ready for Action:**
-- ✅ **1,382 lines** of CTF-optimized code
-- ✅ **Instant answers** to common questions
-- ✅ **Automatic success/failure** detection
-- ✅ **Smart attacker/victim** identification  
-- ✅ **CVE pattern** recognition
-- ✅ **Flag hunting** engine
-- ✅ **Working credentials** with packet numbers
+-   **LinkedIn:** [Shoaib Bin Rashid](https://www.linkedin.com/in/shoaib-bin-rashid/)
+-   **Email:** [shoaibbinrashid11@gmail.com](mailto:shoaibbinrashid11@gmail.com)
+-   **GitHub:** [Shoaib Bin Rashid](https://github.com/Shoaib-Bin-Rashid)
+-   **Twitter / X:** [@ShoaibBinRashi1](https://x.com/ShoaibBinRashi1)
 
-### 🏆 **Competition Ready:**
-Your enhanced `pcapxploit.py` will give you a **massive advantage** in CTF network forensics challenges. You'll find working credentials and flags in minutes while others spend hours manually analyzing traffic.
+---
 
-**Time to go win some CTFs! 🎯🚀**
+## License
+
+MIT License © 2025 Shoaib Bin Rashid (R3D_XplOiT)
+See [LICENSE](LICENSE) file for details.

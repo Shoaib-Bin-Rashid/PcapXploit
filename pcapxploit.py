@@ -1,23 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-pcapxploit.py — Ultimate CTF PCAP Analysis Tool
+PcapXploit - Ultimate CTF Network Forensics Tool
 
-CTF-Optimized Features:
-- Instant working credential detection
-- Automatic attacker/victim identification
-- Common CTF question answers
-- Port scanning detection
-- CVE analysis integration
-- Timeline reconstruction
-- Flag hunting with smart patterns
+A powerful, automated PCAP analysis tool designed for CTF competitions and network forensics.
+It extracts credentials, detects vulnerabilities (CVEs), identifies attacker/victim infrastructure,
+and reconstructs attack timelines with high precision.
 
-Usage:
-  python3 pcapxploit.py capture.pcap [FLAG_PREFIX_OR_REGEX]
-  
-CTF Quick Start:
-  python3 pcapxploit.py challenge.pcap flag
-  cat pcapxp_out/80_answers/ctf_quick_answers.txt  # Instant answers!
+Developed by: Shoaib Bin Rashid (R3D_XplOiT)
+Email: shoaibbinrashid11@gmail.com
+LinkedIn: https://www.linkedin.com/in/shoaib-bin-rashid/
+GitHub: https://github.com/Shoaib-Bin-Rashid
+
+Copyright (c) 2025 Shoaib Bin Rashid
+License: MIT License
 """
 
 import argparse
