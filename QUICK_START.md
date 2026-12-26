@@ -2,7 +2,7 @@
 
 ## 🎯 THE ULTIMATE VERSION: `pcapxploit.py`
 
-**This is your CTF-domination weapon!** (53KB, 1,382 lines of optimized code)
+**This is your CTF-domination weapon!**
 
 ---
 
@@ -103,7 +103,7 @@ python3 pcapxploit.py --help
 
 ```bash
 # Install requirements
-pip install rich
+pip install rich scapy   # scapy is needed for --carve-files
 
 # Check TShark
 tshark -v

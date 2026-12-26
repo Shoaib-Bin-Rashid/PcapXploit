@@ -31,7 +31,7 @@ import sys
 import textwrap
 import urllib.parse
 from collections import defaultdict, Counter
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Tuple, Optional, NamedTuple
 
@@ -45,6 +45,8 @@ except Exception:
     class DummyConsole:
         def print(self, *a, **k): print(*a)
     console = DummyConsole()
+    def track(iterable, description=""):
+        return iterable
 
 # Optional better MIME typing
 try:
@@ -167,10 +169,10 @@ def ascii_strings(b: bytes, min_len=4) -> List[str]:
 
 B64_RE = re.compile(r"(?i)(?:[A-Za-z0-9+/]{16,}={0,2})")
 
-def try_b64_decode(s: str) -> Optional[bytes]:
+def try_b64_decode(s: str, min_len: int = 16) -> Optional[bytes]:
     # Heuristic: strip whitespace and try several paddings
     t = re.sub(r"[^A-Za-z0-9+/=]", "", s)
-    if len(t) < 16:
+    if len(t) < min_len:
         return None
     for pad in ("", "=", "=="):
         try:
@@ -385,6 +387,23 @@ def extract_passwords_from_http_post(post_data: str, frame_number: str, tcp_stre
         pass
     
     return passwords
+
+USERNAME_FIELDS = {'username', 'user', 'login', 'uname', 'userid', 'user_id', 'user_name', 'account', 'email'}
+
+def extract_username_from_http_post(post_data: str) -> str:
+    """Return the first username-like field of a form or JSON body, or ''"""
+    fields = {}
+    try:
+        if post_data.strip().startswith('{'):
+            fields = json.loads(post_data)
+        else:
+            fields = {k: v[0] for k, v in urllib.parse.parse_qs(post_data).items()}
+    except ValueError:
+        pass
+    for key, value in fields.items():
+        if key.lower() in USERNAME_FIELDS and isinstance(value, str):
+            return value
+    return ""
 
 def extract_passwords_from_json(data, frame_number: str, tcp_stream: str, path: str = "") -> List[PasswordRecord]:
     """Recursively extract passwords from JSON structures"""
@@ -654,7 +673,7 @@ def analyze_attack_timeline(auth_attempts: List[AuthAttempt], packet_times: Dict
     
     for attempt in auth_attempts:
         frame_num = attempt.frame_request
-        timestamp = packet_times.get(frame_num, 0)
+        timestamp = packet_times.get(frame_num.split(",")[0], 0)
         
         timeline.append({
             "timestamp": timestamp,
@@ -670,7 +689,7 @@ def analyze_attack_timeline(auth_attempts: List[AuthAttempt], packet_times: Dict
     
     return sorted(timeline, key=lambda x: float(x["timestamp"] or 0))
 
-def detect_cves(payloads: List[str], http_data: List[Dict]) -> List[Dict]:
+def detect_cves(payloads: List[str], http_data: List[Dict], payload_frames: List[str]) -> List[Dict]:
     """Detect CVE patterns in network traffic"""
     cve_findings = []
     
@@ -703,7 +722,7 @@ def detect_cves(payloads: List[str], http_data: List[Dict]) -> List[Dict]:
                         "cve_id": cve_id,
                         "name": cve_info["name"],
                         "description": cve_info["description"],
-                        "frame": f"payload_{i}",
+                        "frame": payload_frames[i],
                         "src_ip": "",
                         "dst_ip": "",
                         "evidence": pattern,
@@ -875,7 +894,7 @@ def track_http_auth(pcap: Path, http_reqs: List[Dict], http_resps: List[Dict]) -
         auth = req.get("http.authorization", "") or ""
         if auth.lower().startswith("basic "):
             enc = auth.split(None, 1)[1]
-            raw = try_b64_decode(enc)
+            raw = try_b64_decode(enc, min_len=4)
             if raw:
                 try:
                     pair = raw.decode(errors="ignore")
@@ -935,9 +954,14 @@ def track_http_auth(pcap: Path, http_reqs: List[Dict], http_resps: List[Dict]) -
         emails = extract_emails_from_http_post(file_data, post.get("frame.number", ""), post.get("tcp.stream", ""))
         passwords = extract_passwords_from_http_post(file_data, post.get("frame.number", ""), post.get("tcp.stream", ""))
         
+        # One identity per distinct email, or the plain username field if there is no email
+        identities = [(e, e.split("@")[0]) for e in dict.fromkeys(rec.email for rec in emails)]
+        if not identities:
+            identities = [("", extract_username_from_http_post(file_data))]
+        
         # Create auth attempts from combinations
         stream = post.get("tcp.stream", "")
-        for email_rec in emails:
+        for email, username in identities:
             for pass_rec in passwords:
                 # Find corresponding response
                 success = False
@@ -955,8 +979,8 @@ def track_http_auth(pcap: Path, http_reqs: List[Dict], http_resps: List[Dict]) -
                 
                 attempts.append(AuthAttempt(
                     proto="http-post",
-                    email=email_rec.email,
-                    username=email_rec.email.split("@")[0] if "@" in email_rec.email else email_rec.email,
+                    email=email,
+                    username=username,
                     password=pass_rec.password,
                     frame_request=post.get("frame.number", ""),
                     frame_response=resp_frame,
@@ -1025,7 +1049,7 @@ def track_ftp_auth(pcap: Path) -> List[AuthAttempt]:
 def track_smtp_auth(pcap: Path) -> List[AuthAttempt]:
     """Track SMTP authentication attempts"""
     attempts = []
-    smtp_fields = ["frame.number", "ip.src", "ip.dst", "tcp.stream", "smtp.req.parameter", "smtp.rsp.code", "smtp.req.command", "smtp.rsp.parameter"]
+    smtp_fields = ["frame.number", "ip.src", "ip.dst", "tcp.stream", "smtp.req.parameter", "smtp.response.code", "smtp.req.command", "smtp.rsp.parameter"]
     smtp_data = tshark_fields(pcap, "smtp", smtp_fields)
     
     smtp_sessions = defaultdict(dict)
@@ -1038,7 +1062,7 @@ def track_smtp_auth(pcap: Path) -> List[AuthAttempt]:
         if "AUTH" in cmd or param.upper().startswith("AUTH"):
             # Extract AUTH data
             b64_data = param.split()[-1] if " " in param else param
-            raw = try_b64_decode(b64_data)
+            raw = try_b64_decode(b64_data, min_len=4)
             if raw:
                 try:
                     decoded = raw.decode(errors="ignore")
@@ -1065,11 +1089,11 @@ def track_smtp_auth(pcap: Path) -> List[AuthAttempt]:
                 except Exception:
                     continue
         
-        elif row.get("smtp.rsp.code") == "235":
+        elif row.get("smtp.response.code") == "235":
             if stream in smtp_sessions:
                 smtp_sessions[stream]["success"] = True
                 smtp_sessions[stream]["success_frame"] = row.get("frame.number", "")
-        elif row.get("smtp.rsp.code") in ["535", "334"]:
+        elif row.get("smtp.response.code") in ["535", "334"]:
             if stream in smtp_sessions:
                 smtp_sessions[stream]["success"] = False
                 smtp_sessions[stream]["fail_frame"] = row.get("frame.number", "")
@@ -1104,9 +1128,9 @@ def track_smtp_auth(pcap: Path) -> List[AuthAttempt]:
 # Main Analysis Pipeline
 # ------------------------
 
-def analyze(pcap: Path, outdir: Path, flag_pat: Optional[re.Pattern], do_exports: bool, do_carve: bool):
+def analyze(pcap: Path, outdir: Path, flag_pat: Optional[re.Pattern], do_exports: bool, do_carve: bool, quick: bool = False):
     """Ultimate CTF-optimized PCAP analysis"""
-    start = datetime.utcnow().isoformat() + "Z"
+    start = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     
     # Prepare folders
     paths = {
@@ -1187,30 +1211,32 @@ def analyze(pcap: Path, outdir: Path, flag_pat: Optional[re.Pattern], do_exports
     console.print("[+] Comprehensive email extraction...")
     
     # SMTP traffic
-    smtp_fields = ["frame.number","ip.src","ip.dst","tcp.stream","smtp.mailfrom","smtp.rcptto","smtp.req.parameter"]
+    smtp_fields = ["frame.number","ip.src","ip.dst","tcp.stream","smtp.req.parameter"]
     smtp_data = tshark_fields(pcap, "smtp", smtp_fields)
     for row in smtp_data:
-        mail_from = row.get("smtp.mailfrom", "")
-        rcpt_to = row.get("smtp.rcptto", "")
+        # MAIL FROM / RCPT TO addresses are in the request parameter
         param = row.get("smtp.req.parameter", "")
-        
-        for email_text in [mail_from, rcpt_to, param]:
-            if email_text:
-                all_emails.extend(extract_emails_from_text(email_text, "smtp", row.get("frame.number", ""), row.get("tcp.stream", "")))
+        if param:
+            all_emails.extend(extract_emails_from_text(param, "smtp", row.get("frame.number", ""), row.get("tcp.stream", "")))
     
     # Extract passwords from payload data
     console.print("[+] Deep payload password extraction...")
-    data_fields = ["frame.number", "tcp.stream", "data.data"]
-    data_rows = tshark_fields(pcap, "data", data_fields)
+    data_fields = ["frame.number", "tcp.stream", "frame.protocols", "data.data", "tcp.payload", "udp.payload"]
+    data_rows = tshark_fields(pcap, "data || tcp.len > 0 || udp", data_fields)
     
     payloads_text = []
+    payload_frames = []
     for row in data_rows:
-        hex_data = row.get("data.data", "").replace(":", "")
+        # Only payloads tshark could not decode; decoded protocols are handled above
+        if row.get("frame.protocols", "").split(":")[-1] not in ("data", "tcp", "udp"):
+            continue
+        hex_data = (row.get("data.data") or row.get("tcp.payload") or row.get("udp.payload", "")).replace(":", "")
         if hex_data:
             try:
                 payload = bytes.fromhex(hex_data)
                 text_data = "".join(ascii_strings(payload, min_len=4))
                 payloads_text.append(text_data)
+                payload_frames.append(row.get("frame.number", ""))
                 
                 # Look for password patterns
                 for pwd_field in PASSWORD_FIELDS:
@@ -1236,7 +1262,7 @@ def analyze(pcap: Path, outdir: Path, flag_pat: Optional[re.Pattern], do_exports
     
     # CVE detection
     console.print("[+] Scanning for CVE patterns...")
-    cve_findings = detect_cves(payloads_text, http_reqs)
+    cve_findings = detect_cves(payloads_text, http_reqs, payload_frames)
     
     # Flag hunting
     flags_found = []
@@ -1262,7 +1288,7 @@ def analyze(pcap: Path, outdir: Path, flag_pat: Optional[re.Pattern], do_exports
                     flags_found.append({
                         "flag": match.group(0),
                         "source": "payload",
-                        "frame": f"payload_{i}",
+                        "frame": payload_frames[i],
                         "context": payload[max(0, match.start()-50):match.end()+50]
                     })
     
@@ -1275,9 +1301,15 @@ def analyze(pcap: Path, outdir: Path, flag_pat: Optional[re.Pattern], do_exports
     ctf_answers = generate_ctf_answers(pcap, all_auth_attempts, port_scans,
                                       packet_stats, cve_findings, flags_found, timeline)
 
+    # Export transferred files
+    if do_exports and not quick:
+        console.print("[+] Exporting transferred files...")
+        for proto in ("http", "smb", "tftp", "imf"):
+            tshark_export_objects(pcap, proto, paths["files"]/proto)
+
     # File Carving
     carved_files = []
-    if do_carve:
+    if do_carve and not quick:
         carved_files = carve_files_from_pcap(pcap, paths["hidden"])
 
     # Generate enhanced reports
@@ -1481,7 +1513,7 @@ def parse_args():
     p.add_argument("flag", nargs="?", help="Flag prefix (auto) or full regex in quotes", default=None)
     p.add_argument("-o","--outdir", default="pcapxp_out", help="Output directory")
     p.add_argument("--no-export-objects", action="store_true", help="Skip TShark object export")
-    p.add_argument("--quick", action="store_true", help="Quick analysis mode (faster, less comprehensive)")
+    p.add_argument("--quick", action="store_true", help="Skip file export and carving")
     p.add_argument("--carve-files", action="store_true", help="Enable experimental file carving from raw data")
     return p.parse_args()
 
@@ -1500,4 +1532,4 @@ if __name__ == "__main__":
     console.print("=" * 50)
 
     flag_pat = build_flag_regex(args.flag) if args.flag else None
-    analyze(pcap, outdir, flag_pat, do_exports=(not args.no_export_objects), do_carve=args.carve_files)
+    analyze(pcap, outdir, flag_pat, do_exports=(not args.no_export_objects), do_carve=args.carve_files, quick=args.quick)
