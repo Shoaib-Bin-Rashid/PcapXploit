@@ -1270,466 +1270,234 @@ def analyze(pcap: Path, outdir: Path, flag_pat: Optional[re.Pattern], do_exports
     console.print("[+] Building attack timeline...")
     timeline = analyze_attack_timeline(all_auth_attempts, packet_times)
     
-        # Generate CTF answers
-    
-        console.print("[+] 🎯 Generating CTF question answers...")
-    
-        ctf_answers = generate_ctf_answers(pcap, all_auth_attempts, port_scans, 
-    
-                                          packet_stats, cve_findings, flags_found, timeline)
-    
-        
-    
-        # File Carving
-    
-        carved_files = []
-    
-        if do_carve:
-    
-            carved_files = carve_files_from_pcap(pcap, paths["hidden"])
-    
-    
-    
-        # Generate enhanced reports
-    
-        console.print("[+] Creating comprehensive reports...")
-    
-        
-    
-        # Authentication attempts report
-    
-        auth_attempt_rows = []
-    
-        for attempt in all_auth_attempts:
-    
-            auth_attempt_rows.append({
-    
-                "protocol": attempt.proto,
-    
-                "email": attempt.email,
-    
-                "username": attempt.username,
-    
-                "password": attempt.password,
-    
-                "success": "YES" if attempt.success else "NO",
-    
-                "request_frame": attempt.frame_request,
-    
-                "response_frame": attempt.frame_response,
-    
-                "tcp_stream": attempt.tcp_stream,
-    
-                "src_ip": attempt.src_ip,
-    
-                "dst_ip": attempt.dst_ip,
-    
-                "context": attempt.context
-    
-            })
-    
-        
-    
-        auth_headers = ["protocol", "email", "username", "password", "success", "request_frame", "response_frame", "tcp_stream", "src_ip", "dst_ip", "context"]
-    
-        write_csv(paths["creds"]/"authentication_attempts.csv", auth_attempt_rows, auth_headers)
-    
-        
-    
-        # Successful authentications only
-    
-        successful_attempts = [row for row in auth_attempt_rows if row["success"] == "YES"]
-    
-        write_csv(paths["creds"]/"successful_authentications.csv", successful_attempts, auth_headers)
-    
-        
-    
-        # Port scans
-    
-        if port_scans:
-    
-            scan_headers = ["scanner", "target", "ports", "port_count", "scan_type"]
-    
-            write_csv(paths["anom"]/"port_scans.csv", port_scans, scan_headers)
-    
-        
-    
-        # CVE findings
-    
-        if cve_findings:
-    
-            cve_headers = ["cve_id", "name", "description", "frame", "src_ip", "dst_ip", "evidence", "context"]
-    
-            write_csv(paths["anom"]/"cve_detections.csv", cve_findings, cve_headers)
-    
-    
-    
-        # Carved files
-    
-        if carved_files:
-    
-            carved_headers = ["filename", "type", "size", "source_stream", "start_offset", "end_offset"]
-    
-            write_csv(paths["hidden"]/"carved_files.csv", carved_files, carved_headers)
-    
-    
-    
-        # Timeline
-    
-        if timeline:
-    
-            timeline_headers = ["timestamp", "frame", "event_type", "protocol", "src_ip", "dst_ip", "success", "details", "context"]
-    
-            write_csv(paths["anom"]/"attack_timeline.csv", timeline, timeline_headers)
-    
-        
-    
-        # Flags found
-    
-        if flags_found:
-    
-            flag_headers = ["flag", "source", "frame", "context"]
-    
-            write_csv(paths["flags"]/"flags_detected.csv", flags_found, flag_headers)
-    
-        
-    
-        # CTF Answers - The Money Shot!
-    
-        console.print("[+] 💰 Generating instant CTF answers...")
-    
-        
-    
-        # Write CTF answers in multiple formats
-    
-        ctf_answer_rows = []
-    
-        for answer in ctf_answers:
-    
-            ctf_answer_rows.append({
-    
-                "question": answer.question,
-    
-                "answer": answer.answer,
-    
-                "confidence": answer.confidence,
-    
-                "frame_reference": answer.frame_reference,
-    
-                "context": answer.context
-    
-            })
-    
-        
-    
-        ctf_headers = ["question", "answer", "confidence", "frame_reference", "context"]
-    
-        write_csv(paths["answers"]/"ctf_answers.csv", ctf_answer_rows, ctf_headers)
-    
-        
-    
-        # Human-readable CTF quick answers
-    
-        ctf_quick_answers = f"""
-    
-    🏆 CTF QUICK ANSWERS - {pcap.name}
-    
-    {'='*50}
-    
-    
-    
-    INSTANT WINS:
-    
-    """
-    
-        
-    
-        high_confidence_answers = [a for a in ctf_answers if a.confidence == "HIGH"]
-    
-        for answer in high_confidence_answers:
-    
-            ctf_quick_answers += f"✅ {answer.question}\n   → {answer.answer}\n   📍 Frame: {answer.frame_reference}\n\n"
-    
-        
-    
-        if successful_attempts:
-    
-            ctf_quick_answers += f"WORKING CREDENTIALS:\n"
-    
-            for attempt in successful_attempts[:5]:
-    
-                ctf_quick_answers += f"✅ {attempt['username']}:{attempt['password']} (Frame {attempt['request_frame']}) [{attempt['protocol']}]\n"
-    
-            ctf_quick_answers += "\n"
-    
-        
-    
-        if flags_found:
-    
-            ctf_quick_answers += f"FLAGS DISCOVERED:\n"
-    
-            for flag in flags_found:
-    
-                ctf_quick_answers += f"🏁 {flag['flag']} (Frame {flag['frame']}) [{flag['source']}]\n"
-    
-            ctf_quick_answers += "\n"
-    
-        
-    
-        if carved_files:
-    
-            ctf_quick_answers += f"HIDDEN FILES DISCOVERED:\n"
-    
-            for f in carved_files[:5]:
-    
-                ctf_quick_answers += f"📦 {f['filename']} ({f['size'] // 1024} KB) [{f['type']}]\n"
-    
-            ctf_quick_answers += "\n"
-    
-    
-    
-        if cve_findings:
-    
-            ctf_quick_answers += f"VULNERABILITIES DETECTED:\n"
-    
-            for cve in cve_findings[:3]:
-    
-                ctf_quick_answers += f"🚨 {cve['cve_id']} - {cve['name']} (Frame {cve['frame']})\n"
-    
-            ctf_quick_answers += "\n"
-    
-        
-    
-        ctf_quick_answers += f"""
-    
-    INVESTIGATION LEADS:
-    
-    - Total authentication attempts: {len(all_auth_attempts)}
-    
-    - Successful logins: {len(successful_attempts)}
-    
-    - Port scans detected: {len(port_scans)}
-    
-    - CVE patterns found: {len(cve_findings)}
-    
-    - Hidden files carved: {len(carved_files)}
-    
-    
-    
-    NEXT STEPS:
-    
-    1. Check successful_authentications.csv for working credentials
-    
-    2. Use frame numbers to jump to exact packets in Wireshark  
-    
-    3. Follow TCP streams for full conversations
-    
-    4. Check extracted files in 40_files/ and 41_hidden/
-    
-    
-    
-    🎯 All detailed results in: {outdir}
-    
-    """
-    
-        
-    
-        (paths["answers"]/"ctf_quick_answers.txt").write_text(ctf_quick_answers, encoding="utf-8")
-    
-        
-    
-        # Summary statistics
-    
-        summary = {
-    
-            "analysis_timestamp": start,
-    
-            "pcap_file": str(pcap),
-    
-            "total_packets": len(idx),
-    
-            "unique_ips": len(packet_stats),
-    
-            "authentication_attempts": len(all_auth_attempts),
-    
-            "successful_authentications": len(successful_attempts),
-    
-            "port_scans_detected": len(port_scans),
-    
-            "cve_patterns_found": len(cve_findings),
-    
-            "flags_discovered": len(flags_found),
-    
-            "carved_files_found": len(carved_files),
-    
-            "ctf_answers_generated": len(ctf_answers),
-    
-            "high_confidence_answers": len(high_confidence_answers)
-    
-        }
-    
-        write_json(paths["answers"]/"analysis_summary.json", summary)
-    
-        
-    
-        # Create master README
-    
-        readme_content = f"""
-    
-    🚀 CTF pcapxploit Analysis Results
-    
-    ===============================
-    
-    
-    
-    Analysis completed: {start}
-    
-    PCAP file: {pcap.name}
-    
-    
-    
-    🎯 INSTANT CTF WINS:
-    
-    - Authentication attempts: {len(all_auth_attempts)}
-    
-    - Successful logins: {len(successful_attempts)}
-    
-    - Flags found: {len(flags_found)}
-    
-    - CVE patterns: {len(cve_findings)}
-    
-    - Port scans: {len(port_scans)}
-    
-    - Carved files: {len(carved_files)}
-    
-    
-    
-    📁 KEY FILES TO CHECK:
-    
-    ⭐ 80_answers/ctf_quick_answers.txt     - INSTANT ANSWERS!
-    
-    ⭐ 30_creds/successful_authentications.csv - Working credentials
-    
-    ⭐ 90_flags/flags_detected.csv         - Found flags
-    
-    ⭐ 41_hidden/carved_files.csv          - Hidden files extracted from raw data
-    
-    ⭐ 70_anomalies/cve_detections.csv     - Vulnerabilities
-    
-    ⭐ 70_anomalies/port_scans.csv         - Scanning activity
-    
-    
-    
-    🔍 INVESTIGATION WORKFLOW:
-    
-    1. Read ctf_quick_answers.txt for instant wins
-    
-    2. Check successful_authentications.csv for working logins
-    
-    3. Use frame numbers to jump to packets in Wireshark
-    
-    4. Follow TCP streams for complete conversations
-    
-    5. Examine extracted files in 40_files/ and 41_hidden/
-    
-    
-    
-    🏆 CTF SUCCESS TIPS:
-    
-    - Look for HIGH confidence answers first
-    
-    - Working credentials often contain flags or hints
-    
-    - Check CVE patterns for exploit details
-    
-    - Port scan data reveals attack methodology
-    
-    """
-    
-        
-    
-        (outdir/"README.txt").write_text(readme_content, encoding="utf-8")
-    
-        
-    
-        console.print(f"[+] 🎉 CTF Analysis Complete!")
-    
-        console.print(f"[+] 💰 Found {len(successful_attempts)} working credentials")
-    
-        console.print(f"[+] 🏁 Discovered {len(flags_found)} flags")
-    
-        console.print(f"[+] 🥩 Carved {len(carved_files)} hidden files")
-    
-        console.print(f"[+] 🎯 Generated {len(high_confidence_answers)} high-confidence CTF answers")
-    
-        console.print(f"[+] 📍 Results: {outdir}")
-    
-        console.print(f"[+] 🚀 Quick wins: {outdir}/80_answers/ctf_quick_answers.txt")
-    
-        
-    
-        return outdir
-    
-    
-    
-    # ------------------------
-    
-    # CLI
-    
-    # ------------------------
-    
-    
-    
-    def parse_args():
-    
-        p = argparse.ArgumentParser(description="🚀 Ultimate CTF PCAP Analysis Tool")
-    
-        p.add_argument("pcap", help="Path to .pcap/.pcapng file")
-    
-        p.add_argument("flag", nargs="?", help="Flag prefix (auto) or full regex in quotes", default=None)
-    
-        p.add_argument("-o","--outdir", default="pcapxp_out", help="Output directory")
-    
-        p.add_argument("--no-export-objects", action="store_true", help="Skip TShark object export")
-    
-        p.add_argument("--quick", action="store_true", help="Quick analysis mode (faster, less comprehensive)")
-    
-        p.add_argument("--carve-files", action="store_true", help="Enable experimental file carving from raw data")
-    
-        return p.parse_args()
-    
-    
-    
-    if __name__ == "__main__":
-    
-        args = parse_args()
-    
-        pcap = Path(args.pcap)
-    
-        if not pcap.exists():
-    
-            console.print(f"[!] PCAP not found: {pcap}")
-    
-            sys.exit(1)
-    
-        outdir = Path(args.outdir)
-    
-        mkdirp(outdir)
-    
-        if not have_tshark():
-    
-            console.print("[!] TShark not found in PATH. Many features will be skipped.")
-    
-        
-    
-        console.print("🚀 CTF pcapxploit - Ultimate Network Forensics Tool")
-    
-        console.print("=" * 50)
-    
-        
-    
-        flag_pat = build_flag_regex(args.flag) if args.flag else None
-    
-        analyze(pcap, outdir, flag_pat, do_exports=(not args.no_export_objects), do_carve=args.carve_files)
-    
-    
+    # Generate CTF answers
+    console.print("[+] 🎯 Generating CTF question answers...")
+    ctf_answers = generate_ctf_answers(pcap, all_auth_attempts, port_scans,
+                                      packet_stats, cve_findings, flags_found, timeline)
+
+    # File Carving
+    carved_files = []
+    if do_carve:
+        carved_files = carve_files_from_pcap(pcap, paths["hidden"])
+
+    # Generate enhanced reports
+    console.print("[+] Creating comprehensive reports...")
+
+    # Authentication attempts report
+    auth_attempt_rows = []
+    for attempt in all_auth_attempts:
+        auth_attempt_rows.append({
+            "protocol": attempt.proto,
+            "email": attempt.email,
+            "username": attempt.username,
+            "password": attempt.password,
+            "success": "YES" if attempt.success else "NO",
+            "request_frame": attempt.frame_request,
+            "response_frame": attempt.frame_response,
+            "tcp_stream": attempt.tcp_stream,
+            "src_ip": attempt.src_ip,
+            "dst_ip": attempt.dst_ip,
+            "context": attempt.context
+        })
+
+    auth_headers = ["protocol", "email", "username", "password", "success", "request_frame", "response_frame", "tcp_stream", "src_ip", "dst_ip", "context"]
+    write_csv(paths["creds"]/"authentication_attempts.csv", auth_attempt_rows, auth_headers)
+
+    # Successful authentications only
+    successful_attempts = [row for row in auth_attempt_rows if row["success"] == "YES"]
+    write_csv(paths["creds"]/"successful_authentications.csv", successful_attempts, auth_headers)
+
+    # Port scans
+    if port_scans:
+        scan_headers = ["scanner", "target", "ports", "port_count", "scan_type"]
+        write_csv(paths["anom"]/"port_scans.csv", port_scans, scan_headers)
+
+    # CVE findings
+    if cve_findings:
+        cve_headers = ["cve_id", "name", "description", "frame", "src_ip", "dst_ip", "evidence", "context"]
+        write_csv(paths["anom"]/"cve_detections.csv", cve_findings, cve_headers)
+
+    # Carved files
+    if carved_files:
+        carved_headers = ["filename", "type", "size", "source_stream", "start_offset", "end_offset"]
+        write_csv(paths["hidden"]/"carved_files.csv", carved_files, carved_headers)
+
+    # Timeline
+    if timeline:
+        timeline_headers = ["timestamp", "frame", "event_type", "protocol", "src_ip", "dst_ip", "success", "details", "context"]
+        write_csv(paths["anom"]/"attack_timeline.csv", timeline, timeline_headers)
+
+    # Flags found
+    if flags_found:
+        flag_headers = ["flag", "source", "frame", "context"]
+        write_csv(paths["flags"]/"flags_detected.csv", flags_found, flag_headers)
+
+    # CTF Answers - The Money Shot!
+    console.print("[+] 💰 Generating instant CTF answers...")
+
+    # Write CTF answers in multiple formats
+    ctf_answer_rows = []
+    for answer in ctf_answers:
+        ctf_answer_rows.append({
+            "question": answer.question,
+            "answer": answer.answer,
+            "confidence": answer.confidence,
+            "frame_reference": answer.frame_reference,
+            "context": answer.context
+        })
+
+    ctf_headers = ["question", "answer", "confidence", "frame_reference", "context"]
+    write_csv(paths["answers"]/"ctf_answers.csv", ctf_answer_rows, ctf_headers)
+
+    # Human-readable CTF quick answers
+    ctf_quick_answers = f"""
+🏆 CTF QUICK ANSWERS - {pcap.name}
+{'='*50}
+
+INSTANT WINS:
+"""
+
+    high_confidence_answers = [a for a in ctf_answers if a.confidence == "HIGH"]
+    for answer in high_confidence_answers:
+        ctf_quick_answers += f"✅ {answer.question}\n   → {answer.answer}\n   📍 Frame: {answer.frame_reference}\n\n"
+
+    if successful_attempts:
+        ctf_quick_answers += f"WORKING CREDENTIALS:\n"
+        for attempt in successful_attempts[:5]:
+            ctf_quick_answers += f"✅ {attempt['username']}:{attempt['password']} (Frame {attempt['request_frame']}) [{attempt['protocol']}]\n"
+        ctf_quick_answers += "\n"
+
+    if flags_found:
+        ctf_quick_answers += f"FLAGS DISCOVERED:\n"
+        for flag in flags_found:
+            ctf_quick_answers += f"🏁 {flag['flag']} (Frame {flag['frame']}) [{flag['source']}]\n"
+        ctf_quick_answers += "\n"
+
+    if carved_files:
+        ctf_quick_answers += f"HIDDEN FILES DISCOVERED:\n"
+        for f in carved_files[:5]:
+            ctf_quick_answers += f"📦 {f['filename']} ({f['size'] // 1024} KB) [{f['type']}]\n"
+        ctf_quick_answers += "\n"
+
+    if cve_findings:
+        ctf_quick_answers += f"VULNERABILITIES DETECTED:\n"
+        for cve in cve_findings[:3]:
+            ctf_quick_answers += f"🚨 {cve['cve_id']} - {cve['name']} (Frame {cve['frame']})\n"
+        ctf_quick_answers += "\n"
+
+    ctf_quick_answers += f"""
+INVESTIGATION LEADS:
+- Total authentication attempts: {len(all_auth_attempts)}
+- Successful logins: {len(successful_attempts)}
+- Port scans detected: {len(port_scans)}
+- CVE patterns found: {len(cve_findings)}
+- Hidden files carved: {len(carved_files)}
+
+NEXT STEPS:
+1. Check successful_authentications.csv for working credentials
+2. Use frame numbers to jump to exact packets in Wireshark
+3. Follow TCP streams for full conversations
+4. Check extracted files in 40_files/ and 41_hidden/
+
+🎯 All detailed results in: {outdir}
+"""
+
+    (paths["answers"]/"ctf_quick_answers.txt").write_text(ctf_quick_answers, encoding="utf-8")
+
+    # Summary statistics
+    summary = {
+        "analysis_timestamp": start,
+        "pcap_file": str(pcap),
+        "total_packets": len(idx),
+        "unique_ips": len(packet_stats),
+        "authentication_attempts": len(all_auth_attempts),
+        "successful_authentications": len(successful_attempts),
+        "port_scans_detected": len(port_scans),
+        "cve_patterns_found": len(cve_findings),
+        "flags_discovered": len(flags_found),
+        "carved_files_found": len(carved_files),
+        "ctf_answers_generated": len(ctf_answers),
+        "high_confidence_answers": len(high_confidence_answers)
+    }
+    write_json(paths["answers"]/"analysis_summary.json", summary)
+
+    # Create master README
+    readme_content = f"""
+🚀 CTF pcapxploit Analysis Results
+===============================
+
+Analysis completed: {start}
+PCAP file: {pcap.name}
+
+🎯 INSTANT CTF WINS:
+- Authentication attempts: {len(all_auth_attempts)}
+- Successful logins: {len(successful_attempts)}
+- Flags found: {len(flags_found)}
+- CVE patterns: {len(cve_findings)}
+- Port scans: {len(port_scans)}
+- Carved files: {len(carved_files)}
+
+📁 KEY FILES TO CHECK:
+⭐ 80_answers/ctf_quick_answers.txt     - INSTANT ANSWERS!
+⭐ 30_creds/successful_authentications.csv - Working credentials
+⭐ 90_flags/flags_detected.csv         - Found flags
+⭐ 41_hidden/carved_files.csv          - Hidden files extracted from raw data
+⭐ 70_anomalies/cve_detections.csv     - Vulnerabilities
+⭐ 70_anomalies/port_scans.csv         - Scanning activity
+
+🔍 INVESTIGATION WORKFLOW:
+1. Read ctf_quick_answers.txt for instant wins
+2. Check successful_authentications.csv for working logins
+3. Use frame numbers to jump to packets in Wireshark
+4. Follow TCP streams for complete conversations
+5. Examine extracted files in 40_files/ and 41_hidden/
+
+🏆 CTF SUCCESS TIPS:
+- Look for HIGH confidence answers first
+- Working credentials often contain flags or hints
+- Check CVE patterns for exploit details
+- Port scan data reveals attack methodology
+"""
+
+    (outdir/"README.txt").write_text(readme_content, encoding="utf-8")
+
+    console.print(f"[+] 🎉 CTF Analysis Complete!")
+    console.print(f"[+] 💰 Found {len(successful_attempts)} working credentials")
+    console.print(f"[+] 🏁 Discovered {len(flags_found)} flags")
+    console.print(f"[+] 🥩 Carved {len(carved_files)} hidden files")
+    console.print(f"[+] 🎯 Generated {len(high_confidence_answers)} high-confidence CTF answers")
+    console.print(f"[+] 📍 Results: {outdir}")
+    console.print(f"[+] 🚀 Quick wins: {outdir}/80_answers/ctf_quick_answers.txt")
+
+    return outdir
+
+# ------------------------
+# CLI
+# ------------------------
+
+def parse_args():
+    p = argparse.ArgumentParser(description="🚀 Ultimate CTF PCAP Analysis Tool")
+    p.add_argument("pcap", help="Path to .pcap/.pcapng file")
+    p.add_argument("flag", nargs="?", help="Flag prefix (auto) or full regex in quotes", default=None)
+    p.add_argument("-o","--outdir", default="pcapxp_out", help="Output directory")
+    p.add_argument("--no-export-objects", action="store_true", help="Skip TShark object export")
+    p.add_argument("--quick", action="store_true", help="Quick analysis mode (faster, less comprehensive)")
+    p.add_argument("--carve-files", action="store_true", help="Enable experimental file carving from raw data")
+    return p.parse_args()
+
+if __name__ == "__main__":
+    args = parse_args()
+    pcap = Path(args.pcap)
+    if not pcap.exists():
+        console.print(f"[!] PCAP not found: {pcap}")
+        sys.exit(1)
+    outdir = Path(args.outdir)
+    mkdirp(outdir)
+    if not have_tshark():
+        console.print("[!] TShark not found in PATH. Many features will be skipped.")
+
+    console.print("🚀 CTF pcapxploit - Ultimate Network Forensics Tool")
+    console.print("=" * 50)
+
+    flag_pat = build_flag_regex(args.flag) if args.flag else None
+    analyze(pcap, outdir, flag_pat, do_exports=(not args.no_export_objects), do_carve=args.carve_files)
