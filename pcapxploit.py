@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-PcapXploit - Ultimate CTF Network Forensics Tool
+PcapXploit - PCAP triage helper for CTF network forensics challenges
 
-A powerful, automated PCAP analysis tool designed for CTF competitions and network forensics.
-It extracts credentials, detects vulnerabilities (CVEs), identifies attacker/victim infrastructure,
-and reconstructs attack timelines with high precision.
+Wraps tshark to pull cleartext logins (HTTP, FTP, SMTP), DNS names, HTTP objects,
+flag-shaped strings and a few exploit signatures out of a capture, and writes
+them to CSV reports. Everything it reports is a heuristic to be confirmed in Wireshark.
 
 Developed by: Shoaib Bin Rashid (R3D_XplOiT)
 Email: shoaibbinrashid11@gmail.com
@@ -19,6 +19,7 @@ License: MIT License
 import argparse
 import base64
 import csv
+import functools
 import hashlib
 import io
 import json
@@ -56,7 +57,7 @@ except Exception:
     HAS_MAGIC = False
 
 try:
-    from scapy.all import rdpcap, TCP, UDP, Raw
+    from scapy.all import rdpcap, IP, TCP, UDP, Raw
     HAS_SCAPY = True
 except ImportError:
     HAS_SCAPY = False
@@ -71,7 +72,6 @@ FILE_MAGIC_HEADERS = {
     b'\xff\xd8\xff\xe0': 'jpg',
     b'\x50\x4b\x03\x04': 'zip',
     b'\x25\x50\x44\x46': 'pdf',
-    b'\x47\x49\x46\x38': 'gif',
 }
 
 # ------------------------
@@ -125,6 +125,7 @@ class CTFAnswer(NamedTuple):
 def run(cmd: List[str], capture_output=True, text=True, check=False) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=capture_output, text=text, check=check)
 
+@functools.lru_cache(maxsize=1)
 def have_tshark() -> bool:
     try:
         r = run(["tshark", "-v"])
@@ -233,29 +234,19 @@ def is_suspicious_port(port: str) -> bool:
 CVE_PATTERNS = {
     "CVE-2014-6271": {
         "name": "Shellshock",
-        "patterns": [r"() { :; };", r"bash_func_", r"/bin/sh"],
+        "patterns": [r"\(\)\s*\{\s*:;\s*\}\s*;", r"bash_func_"],
         "description": "Bash code injection via environment variables"
     },
     "CVE-2017-5638": {
         "name": "Apache Struts RCE",
-        "patterns": [r"Content-Type:.*multipart.*ognl", r"%{", r"#cmd"],
+        "patterns": [r"%\{\(#", r"ognl\.OgnlContext"],
         "description": "Remote code execution in Apache Struts"
     },
     "CVE-2021-44228": {
         "name": "Log4Shell",
-        "patterns": [r"\$\{jndi:", r"\$\{ldap:", r"\$\{rmi:"],
+        "patterns": [r"\$\{jndi:"],
         "description": "Log4j remote code execution"
     },
-    "CVE-2014-0160": {
-        "name": "Heartbleed",
-        "patterns": [r"heartbeat", r"TLS.*heartbeat"],
-        "description": "OpenSSL information disclosure"
-    },
-    "CVE-2017-0144": {
-        "name": "EternalBlue",
-        "patterns": [r"SMB.*negotiate", r"NT_STATUS_INSUFF_SERVER_RESOURCES"],
-        "description": "Windows SMB remote code execution"
-    }
 }
 
 # ------------------------
@@ -507,15 +498,16 @@ def carve_files_from_pcap(pcap: Path, outdir: Path) -> List[Dict]:
         console.print(f"[!] Scapy could not read PCAP file: {e}")
         return []
 
-    # Reassemble TCP streams
-    tcp_streams = defaultdict(bytes)
+    # Join the segments of each TCP direction in sequence order (retransmissions dropped)
+    tcp_segments = defaultdict(dict)
     for packet in packets:
-        if TCP in packet and Raw in packet:
-            stream_id = (packet[TCP].sport, packet[TCP].dport, packet[TCP].ack, packet[TCP].seq)
-            tcp_streams[stream_id] += packet[Raw].load
+        if IP in packet and TCP in packet and Raw in packet:
+            direction = (packet[IP].src, packet[IP].dst, packet[TCP].sport, packet[TCP].dport)
+            tcp_segments[direction].setdefault(packet[TCP].seq, packet[Raw].load)
 
     found_files = []
-    all_data = list(tcp_streams.values())
+    all_data = [b"".join(load for _, load in sorted(segments.items()))
+                for segments in tcp_segments.values()]
 
     # Also check raw UDP payloads
     for packet in packets:
@@ -624,7 +616,8 @@ def identify_attacker_victim(packet_stats: Dict, auth_attempts: List[AuthAttempt
     
     scored_ips.sort(key=lambda x: x[1], reverse=True)
     
-    attacker_ip = scored_ips[0][0] if scored_ips else ""
+    # Only name an attacker when something suspicious was actually seen
+    attacker_ip = scored_ips[0][0] if scored_ips and scored_ips[0][1] > 0 else ""
     victim_ip = ""
     
     # Find victim (private IP with low suspicion score)
@@ -644,13 +637,19 @@ def identify_attacker_victim(packet_stats: Dict, auth_attempts: List[AuthAttempt
 def detect_port_scans(ip_port_data: List[Dict], threshold: int = 10) -> List[Dict]:
     """Enhanced port scan detection"""
     scans = defaultdict(lambda: defaultdict(set))  # src -> dst -> ports
+    seen_flows = set()
     
     for row in ip_port_data:
         src = row.get("ip.src", "")
         dst = row.get("ip.dst", "")
+        src_port = row.get("tcp.srcport") or row.get("udp.srcport", "")
         dst_port = row.get("tcp.dstport") or row.get("udp.dstport", "")
         
         if src and dst and dst_port:
+            # A packet answering an earlier one is a reply, not a probe
+            if (dst, dst_port, src, src_port) in seen_flows:
+                continue
+            seen_flows.add((src, src_port, dst, dst_port))
             scans[src][dst].add(dst_port)
     
     scan_results = []
@@ -662,7 +661,7 @@ def detect_port_scans(ip_port_data: List[Dict], threshold: int = 10) -> List[Dic
                     "target": dst,
                     "ports": ",".join(sorted(ports)),
                     "port_count": len(ports),
-                    "scan_type": "horizontal" if len(ports) > 50 else "targeted"
+                    "scan_type": "vertical" if len(ports) > 50 else "targeted"
                 })
     
     return sorted(scan_results, key=lambda x: x["port_count"], reverse=True)
@@ -1129,7 +1128,7 @@ def track_smtp_auth(pcap: Path) -> List[AuthAttempt]:
 # ------------------------
 
 def analyze(pcap: Path, outdir: Path, flag_pat: Optional[re.Pattern], do_exports: bool, do_carve: bool, quick: bool = False):
-    """Ultimate CTF-optimized PCAP analysis"""
+    """Run every extractor on the capture and write the reports"""
     start = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     
     # Prepare folders
@@ -1137,12 +1136,9 @@ def analyze(pcap: Path, outdir: Path, flag_pat: Optional[re.Pattern], do_exports
         "meta": outdir/"00_meta",
         "dns": outdir/"10_dns", 
         "http": outdir/"20_http",
-        "tls": outdir/"21_tls",
         "creds": outdir/"30_creds",
         "files": outdir/"40_files",
         "hidden": outdir/"41_hidden",
-        "iocs": outdir/"50_iocs",
-        "convos": outdir/"60_conversations",
         "anom": outdir/"70_anomalies",
         "answers": outdir/"80_answers",
         "flags": outdir/"90_flags",
@@ -1157,6 +1153,9 @@ def analyze(pcap: Path, outdir: Path, flag_pat: Optional[re.Pattern], do_exports
               "ip.src","ip.dst","tcp.srcport","tcp.dstport","udp.srcport","udp.dstport",
               "tcp.stream","udp.stream"]
     idx = tshark_fields(pcap, "frame.number >= 0", fields)
+    if have_tshark() and not idx:
+        console.print(f"[!] TShark could not read any packet from {pcap}")
+        sys.exit(1)
     write_csv(paths["meta"]/"packets_index.csv", idx, fields)
     
     # Build packet statistics and time map
@@ -1226,15 +1225,18 @@ def analyze(pcap: Path, outdir: Path, flag_pat: Optional[re.Pattern], do_exports
     
     payloads_text = []
     payload_frames = []
+    flag_texts = []  # (frame, text) of every TCP/UDP payload, decoded or not
     for row in data_rows:
-        # Only payloads tshark could not decode; decoded protocols are handled above
-        if row.get("frame.protocols", "").split(":")[-1] not in ("data", "tcp", "udp"):
-            continue
         hex_data = (row.get("data.data") or row.get("tcp.payload") or row.get("udp.payload", "")).replace(":", "")
         if hex_data:
             try:
                 payload = bytes.fromhex(hex_data)
                 text_data = "".join(ascii_strings(payload, min_len=4))
+                flag_texts.append((row.get("frame.number", ""), text_data))
+                # Passwords and signatures: only payloads tshark could not decode;
+                # decoded protocols are handled above
+                if row.get("frame.protocols", "").split(":")[-1] not in ("data", "tcp", "udp"):
+                    continue
                 payloads_text.append(text_data)
                 payload_frames.append(row.get("frame.number", ""))
                 
@@ -1282,15 +1284,18 @@ def analyze(pcap: Path, outdir: Path, flag_pat: Optional[re.Pattern], do_exports
                     })
         
         # Search in payload data
-        for i, payload in enumerate(payloads_text):
-            if flag_pat.search(payload):
-                for match in flag_pat.finditer(payload):
-                    flags_found.append({
-                        "flag": match.group(0),
-                        "source": "payload",
-                        "frame": payload_frames[i],
-                        "context": payload[max(0, match.start()-50):match.end()+50]
-                    })
+        seen = {(f["flag"], f["frame"]) for f in flags_found}
+        for frame, payload in flag_texts:
+            for match in flag_pat.finditer(payload):
+                if (match.group(0), frame) in seen:
+                    continue
+                seen.add((match.group(0), frame))
+                flags_found.append({
+                    "flag": match.group(0),
+                    "source": "payload",
+                    "frame": frame,
+                    "context": payload[max(0, match.start()-50):match.end()+50]
+                })
     
     # Build attack timeline
     console.print("[+] Building attack timeline...")
@@ -1508,7 +1513,7 @@ PCAP file: {pcap.name}
 # ------------------------
 
 def parse_args():
-    p = argparse.ArgumentParser(description="🚀 Ultimate CTF PCAP Analysis Tool")
+    p = argparse.ArgumentParser(description="PCAP triage helper for CTF network forensics challenges")
     p.add_argument("pcap", help="Path to .pcap/.pcapng file")
     p.add_argument("flag", nargs="?", help="Flag prefix (auto) or full regex in quotes", default=None)
     p.add_argument("-o","--outdir", default="pcapxp_out", help="Output directory")
@@ -1526,9 +1531,9 @@ if __name__ == "__main__":
     outdir = Path(args.outdir)
     mkdirp(outdir)
     if not have_tshark():
-        console.print("[!] TShark not found in PATH. Many features will be skipped.")
+        console.print("[!] TShark not found in PATH. Only --carve-files can produce results without it.")
 
-    console.print("🚀 CTF pcapxploit - Ultimate Network Forensics Tool")
+    console.print("🚀 PcapXploit - CTF PCAP triage")
     console.print("=" * 50)
 
     flag_pat = build_flag_regex(args.flag) if args.flag else None
