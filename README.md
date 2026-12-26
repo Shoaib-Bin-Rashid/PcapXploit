@@ -121,7 +121,7 @@ everything on each push and pull request.
   overlaps or missing segments, finds JPEG only with a JFIF header, cuts JPEG at the first
   `FFD9`, and assumes ZIP archives have no trailing comment.
 - All packets are indexed through repeated tshark passes, so large captures are slow.
-- Tested with tshark 4.2 and 4.6 on Linux and macOS. Field names differ in old tshark releases.
+- Tested with tshark 4.6 on Linux (CI) and macOS. Field names differ in old tshark releases.
 
 ## Intended use
 
